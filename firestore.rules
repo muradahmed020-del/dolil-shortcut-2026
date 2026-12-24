@@ -1,0 +1,191 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything unless explicitly matched and allowed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOwnedSavedDocId(docId) {
+      return docId.size() > request.auth.uid.size() + 2 &&
+        docId[0:request.auth.uid.size() + 2] == (request.auth.uid + '__');
+    }
+
+    function isValidDeedMap(d) {
+      return d is map &&
+        d.keys().hasAll([
+          'id', 'title', 'updatedAt', 'meta', 'property', 'recipients', 'donors',
+          'powerOfAttorney', 'titleHistory', 'handSketch', 'extraMouzas', 'extraHandSketches',
+          'remarks', 'witnesses', 'identifier', 'deedWriter', 'affidavit', 'displaySettings'
+        ]) &&
+        d.keys().hasOnly([
+          'id', 'title', 'updatedAt', 'meta', 'property', 'recipients', 'donors',
+          'powerOfAttorney', 'titleHistory', 'handSketch', 'extraMouzas', 'extraHandSketches',
+          'remarks', 'witnesses', 'identifier', 'deedWriter', 'affidavit', 'displaySettings'
+        ]) &&
+        isValidId(d.id) &&
+        d.title is string && d.title.size() <= 300 &&
+        d.updatedAt is string && d.updatedAt.size() <= 64 &&
+        d.meta is map &&
+        d.property is map &&
+        d.recipients is list && d.recipients.size() <= 30 && (d.recipients.size() == 0 || d.recipients[0] is map) &&
+        d.donors is list && d.donors.size() <= 30 && (d.donors.size() == 0 || d.donors[0] is map) &&
+        d.powerOfAttorney is string && d.powerOfAttorney.size() <= 20000 &&
+        d.titleHistory is map &&
+        d.handSketch is map &&
+        d.extraMouzas is list && d.extraMouzas.size() <= 15 && (d.extraMouzas.size() == 0 || d.extraMouzas[0] is map) &&
+        d.extraHandSketches is list && d.extraHandSketches.size() <= 15 && (d.extraHandSketches.size() == 0 || d.extraHandSketches[0] is map) &&
+        d.remarks is string && d.remarks.size() <= 20000 &&
+        d.witnesses is list && d.witnesses.size() <= 20 && (d.witnesses.size() == 0 || d.witnesses[0] is map) &&
+        d.identifier is map &&
+        d.deedWriter is map &&
+        d.affidavit is map &&
+        d.displaySettings is map;
+    }
+
+    function isValidDirectEditPages(pages) {
+      return pages is list &&
+        pages.size() <= 40 &&
+        (
+          pages.size() == 0 ||
+          (
+            pages[0] is map &&
+            pages[0].keys().hasAll(['id', 'html', 'version']) &&
+            pages[0].keys().hasOnly(['id', 'html', 'version']) &&
+            pages[0].id is string && pages[0].id.size() >= 1 && pages[0].id.size() <= 128 &&
+            pages[0].html is string && pages[0].html.size() <= 250000 &&
+            pages[0].version is int && pages[0].version >= 1 && pages[0].version <= 1000000
+          )
+        );
+    }
+
+    function isValidOnlineDeedDoc(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'ownerId',
+          'deedId',
+          'title',
+          'draftingDurationMs',
+          'clientUpdatedAt',
+          'deed',
+          'directEditPages',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'deedId',
+          'title',
+          'draftingDurationMs',
+          'clientUpdatedAt',
+          'deed',
+          'directEditPages',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId == request.auth.uid &&
+        isValidId(data.ownerId) &&
+        isValidId(data.deedId) &&
+        data.title is string && data.title.size() <= 300 &&
+        data.draftingDurationMs is number && data.draftingDurationMs >= 0 && data.draftingDurationMs <= 864000000 &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        isValidDeedMap(data.deed) &&
+        data.deedId == data.deed.id &&
+        isValidDirectEditPages(data.directEditPages) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Legacy single online deed slot per user at /latestDeeds/{userId}
+    match /latestDeeds/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidOnlineDeedDoc(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidOnlineDeedDoc(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'deedId',
+          'title',
+          'draftingDurationMs',
+          'clientUpdatedAt',
+          'deed',
+          'directEditPages',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Up to 5 auto-saved online deeds per user at /savedDeeds/{docId} ({uid}__{deedId})
+    match /savedDeeds/{docId} {
+      allow get: if isValidId(docId) && isSignedIn() && (
+        (resource == null && isOwnedSavedDocId(docId)) ||
+        (resource != null && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isValidId(docId) &&
+        isSignedIn() &&
+        isOwnedSavedDocId(docId) &&
+        isValidOnlineDeedDoc(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(docId) &&
+        isSignedIn() &&
+        isOwnedSavedDocId(docId) &&
+        isValidOnlineDeedDoc(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'deedId',
+          'title',
+          'draftingDurationMs',
+          'clientUpdatedAt',
+          'deed',
+          'directEditPages',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(docId) && isSignedIn() && (
+        (resource == null && isOwnedSavedDocId(docId)) ||
+        (resource != null && existing().ownerId == request.auth.uid)
+      );
+    }
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "LatestOnlineDeed": {
+      "title": "LatestOnlineDeed",
+      "description": "Legacy single latest deed slot per authenticated user at /latestDeeds/{userId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the deed owner."
+        },
+        "deedId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Client identifier of the latest deed."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Derived or user-entered title of the latest deed."
+        },
+        "draftingDurationMs": {
+          "type": "number",
+          "description": "Accumulated drafting duration in milliseconds."
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO-8601 timestamp string recorded by the client."
+        },
+        "deed": {
+          "type": "object",
+          "description": "Full structured DeedData payload stored as a native Firestore map."
+        },
+        "directEditPages": {
+          "type": "array",
+          "description": "Optional list of direct-edit page HTML snapshots (empty list when in form preview mode)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the document was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the document was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "deedId",
+        "title",
+        "draftingDurationMs",
+        "clientUpdatedAt",
+        "deed",
+        "directEditPages",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedOnlineDeed": {
+      "title": "SavedOnlineDeed",
+      "description": "Automatically saved online deed document per user (capped at the 5 most recent deeds per user by client pruning) stored at /savedDeeds/{docId}.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the deed owner."
+        },
+        "deedId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Client identifier of the deed."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Derived or user-entered title of the deed."
+        },
+        "draftingDurationMs": {
+          "type": "number",
+          "description": "Accumulated drafting duration in milliseconds."
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO-8601 timestamp string recorded by the client."
+        },
+        "deed": {
+          "type": "object",
+          "description": "Full structured DeedData payload stored as a native Firestore map."
+        },
+        "directEditPages": {
+          "type": "array",
+          "description": "Optional list of direct-edit page HTML snapshots (empty list when in form preview mode)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the saved deed document was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the saved deed document was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "deedId",
+        "title",
+        "draftingDurationMs",
+        "clientUpdatedAt",
+        "deed",
+        "directEditPages",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/latestDeeds/{userId}": {
+      "schema": {
+        "$ref": "#/entities/LatestOnlineDeed"
+      },
+      "description": "Legacy single online deed slot per authenticated user."
+    },
+    "/savedDeeds/{docId}": {
+      "schema": {
+        "$ref": "#/entities/SavedOnlineDeed"
+      },
+      "description": "Per-user auto-saved online deeds collection (at most 5 newest deeds retained per owner)."
+    }
+  }
+}
